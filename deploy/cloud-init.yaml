@@ -1,0 +1,29 @@
+#cloud-config
+# open-shield as cloud-init user data: paste this into the "user data" field
+# when creating a server (Hetzner, DigitalOcean, Vultr, Linode, AWS, GCP,
+# Azure...) and the server comes up running the stack. No SSH session needed.
+#
+# Edit the two values below, nothing else:
+#
+#   OS_BACKEND_URL  the application to protect, reachable from this server —
+#                   normally a private address. Or remove the line and set
+#                   OS_INSTALL_DEMO=1 to try it with the bundled demo app.
+#   OS_SERVER_NAME  the domain the proxy answers for; '_' accepts any.
+#
+# No password goes in here: user data is readable from the provider's
+# metadata service by any process on the server. The installer generates one
+# and leaves it in /root/open-shield-admin-password (root only). Read it over
+# SSH, sign in, and change it.
+#
+# Progress and errors: /var/log/open-shield-install.log
+# Details: docs/operations-manual.md §2 and scripts/install.sh.
+
+runcmd:
+  - >-
+    curl -fsSL https://raw.githubusercontent.com/MJoDev/open-shield/main/scripts/install.sh
+    -o /root/open-shield-install.sh
+  - >-
+    OS_BACKEND_URL=http://10.0.0.5:8000
+    OS_SERVER_NAME=_
+    OS_INSTALL_YES=1
+    bash /root/open-shield-install.sh > /var/log/open-shield-install.log 2>&1

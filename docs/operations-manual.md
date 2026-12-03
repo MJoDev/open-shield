@@ -22,6 +22,23 @@ expose an HTTP port reachable from the stack's network.
 
 ## 2. Installation
 
+**The short way.** `scripts/install.sh` does every step of this section, as
+root, and is safe to run twice — an existing `deploy/.env` is never
+overwritten:
+
+```bash
+sudo ./scripts/install.sh --backend-url http://10.0.0.5:8000 --domain example.com
+```
+
+It installs Docker if absent, writes `deploy/.env` with fresh secrets (mode
+600), hashes the administrator password with the dashboard's own binary — read
+from a file, `OS_ADMIN_PASSWORD`, a prompt, or generated into
+`/root/open-shield-admin-password` when nobody is at a terminal — and waits for
+both health checks. A backend given as `localhost` is rewritten to
+`host.docker.internal`, since inside the proxy's container `localhost` is the
+proxy. `--help` lists every option; `deploy/cloud-init.yaml` runs it at server
+creation. The rest of this section is what it does, by hand.
+
 ```bash
 git clone <repository> && cd open-shield
 cp deploy/.env.example deploy/.env

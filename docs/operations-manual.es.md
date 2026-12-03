@@ -22,6 +22,23 @@ se le pide es exponer un puerto HTTP alcanzable desde la red del stack.
 
 ## 2. Instalación
 
+**La vía corta.** `scripts/install.sh` hace todos los pasos de esta sección,
+como root, y se puede ejecutar dos veces sin riesgo: nunca sobrescribe un
+`deploy/.env` existente:
+
+```bash
+sudo ./scripts/install.sh --backend-url http://10.0.0.5:8000 --domain example.com
+```
+
+Instala Docker si falta, escribe `deploy/.env` con secretos nuevos (modo 600),
+hashea la contraseña del administrador con el propio binario del dashboard
+—leída de un archivo, de `OS_ADMIN_PASSWORD`, de un prompt, o generada en
+`/root/open-shield-admin-password` cuando no hay nadie en una terminal— y espera
+a los dos health checks. Un backend dado como `localhost` se reescribe a
+`host.docker.internal`, porque dentro del contenedor del proxy `localhost` es el
+propio proxy. `--help` lista todas las opciones; `deploy/cloud-init.yaml` lo
+ejecuta al crear el servidor. El resto de esta sección es lo que hace, a mano.
+
 ```bash
 git clone <repositorio> && cd open-shield
 cp deploy/.env.example deploy/.env

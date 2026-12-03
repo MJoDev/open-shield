@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -39,11 +40,24 @@ func main() {
 	// start. Shipping it in this binary avoids telling operators to install a
 	// separate tool during setup.
 	hashPassword := flag.String("hash-password", "",
-		"print the bcrypt hash of a password for OS_ADMIN_PASSWORD_HASH and exit")
+		"print the bcrypt hash of a password for OS_ADMIN_PASSWORD_HASH and exit; "+
+			"'-' reads the password from standard input")
 	flag.Parse()
 
 	if *hashPassword != "" {
-		if err := printPasswordHash(*hashPassword); err != nil {
+		password := *hashPassword
+		if password == "-" {
+			// A password on the command line is visible to every user of the
+			// host through ps for as long as the process runs. The installer
+			// pipes it in instead.
+			read, err := readPassword(os.Stdin)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "could not read the password from standard input:", err)
+				os.Exit(1)
+			}
+			password = read
+		}
+		if err := printPasswordHash(password); err != nil {
 			fmt.Fprintln(os.Stderr, "could not hash the password:", err)
 			os.Exit(1)
 		}
@@ -54,6 +68,21 @@ func main() {
 		slog.Error("dashboard api failed to start", "error", err)
 		os.Exit(1)
 	}
+}
+
+// readPassword reads a password from r, dropping a single trailing newline so
+// that both `printf %s` and `echo` deliver the same password. Any other
+// whitespace is kept: it may be part of the password.
+func readPassword(r io.Reader) (string, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, 4096))
+	if err != nil {
+		return "", err
+	}
+	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	if password == "" {
+		return "", errors.New("empty password")
+	}
+	return password, nil
 }
 
 // printPasswordHash emits the .env line to paste, with every '$' doubled.
