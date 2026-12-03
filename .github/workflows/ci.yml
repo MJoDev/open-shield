@@ -186,6 +186,48 @@ jobs:
       # empty page.
       - run: npm run build
 
+  # scripts/install.sh is the one-command install for a host you own
+  # (docs/platform-deployment-plan.md §4). It is run here exactly as an
+  # operator would run it — as root, on a fresh Ubuntu, with no terminal, as
+  # cloud-init does — and then held to the same smoke test as a manual install.
+  # A second run proves it keeps an existing deploy/.env.
+  install:
+    name: Instalador
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: shellcheck
+        run: shellcheck scripts/install.sh
+
+      - name: Instalar con el script
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 16)"
+          echo "OS_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          # sudo drops the environment; the password is passed through it, never
+          # on a command line.
+          export OS_ADMIN_PASSWORD="$password"
+          sudo --preserve-env=OS_ADMIN_PASSWORD ./scripts/install.sh --demo --yes </dev/null
+
+      - name: Prueba de humo
+        run: make smoke
+
+      - name: Segunda ejecución conserva deploy/.env
+        run: |
+          set -euo pipefail
+          before="$(sudo sha256sum deploy/.env)"
+          test "$(sudo stat -c %a deploy/.env)" = 600
+          sudo ./scripts/install.sh --demo --yes </dev/null
+          test "$before" = "$(sudo sha256sum deploy/.env)"
+
+      - name: Logs de los contenedores
+        if: failure()
+        run: |
+          sudo docker compose -f deploy/docker-compose.yml \
+                              -f deploy/docker-compose.quickstart.yml logs --no-color --tail 300
+
   stack:
     name: Stack completo
     runs-on: ubuntu-latest

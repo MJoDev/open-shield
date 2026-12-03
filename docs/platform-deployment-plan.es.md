@@ -14,8 +14,8 @@ en silencio y un hash de contraseña generado en otra máquina. Este documento
 planifica cómo volver a *un solo paso* en las plataformas que la gente usa de
 verdad, y dice con claridad cuáles no pueden alojar open-shield en absoluto.
 
-Es un plan, no una guía. La fase 1 está implementada; el resto todavía no. Cada
-fase del §6 termina en un archivo del repositorio y en un documento de
+Es un plan, no una guía. Las fases 1 y 2 están implementadas; el resto todavía
+no. Cada fase del §6 termina en un archivo del repositorio y en un documento de
 despliegue trabajado como `deploy-railway.md`.
 
 ---
@@ -213,7 +213,7 @@ Notas sobre las filas que necesitan algo más que un archivo:
 | Fase | Entregable | Cubre |
 |---|---|---|
 | 1 | `OS_ADMIN_PASSWORD` (§3.3) — **hecho** | Elimina el paso fuera de la plataforma en toda instalación gestionada |
-| 2 | `scripts/install.sh` + cloud-init (§4) | Todos los proveedores de VPS |
+| 2 | `scripts/install.sh` + cloud-init (§4) — **hecho** | Todos los proveedores de VPS |
 | 3 | Plantilla de Railway (§3) | El despliegue que ya está en uso |
 | 4 | `deploy/render.yaml` y app spec de DigitalOcean | Dos plataformas de un botón, definidas en el repo |
 | 5 | Configuración de Fly.io y script de lanzamiento | Fly.io |

@@ -262,10 +262,10 @@ reach the engine in under a second over the Redis control channel, with a
   `internal/model/audit_test.go` — including determinism over 1,000 recomputes
   — are the regression protection for the whole forensic claim. Extend them
   when touching hashing.
-- **CI is a gate, not a report.** Six checks must be green to merge: `lint`,
-  `unit`, `vuln`, `integration`, `web`, `stack`. The Go jobs call the same
-  Makefile targets with `GO_RUN=` empty, so the runner and a developer's
-  machine cannot disagree about what "the tests pass" means.
+- **CI is a gate, not a report.** Seven checks must be green to merge: `lint`,
+  `unit`, `vuln`, `integration`, `web`, `install`, `stack`. The Go jobs call
+  the same Makefile targets with `GO_RUN=` empty, so the runner and a
+  developer's machine cannot disagree about what "the tests pass" means.
 - **The attack corpus is `test/corpus/`, and it is shared.** The rule tests, the
   end-to-end suite and the k6 attack scenario all read it, so a vector is added
   once and covered three times. Adding one means editing a JSON file — see

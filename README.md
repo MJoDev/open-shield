@@ -20,7 +20,21 @@ the same stack installs the same way on any VPS.
 
 ## Getting started
 
-Docker is the only requirement.
+**On a server, one command.** As root on any Linux host — it installs Docker if
+missing, generates the secrets, asks for the administrator password and starts
+the stack:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MJoDev/open-shield/main/scripts/install.sh \
+  | sudo bash -s -- --backend-url http://10.0.0.5:8000 --domain example.com
+```
+
+`--demo` instead of `--backend-url` brings it up with a bundled sample
+application. To have the server come up already running it, paste
+[`deploy/cloud-init.yaml`](deploy/cloud-init.yaml) into the provider's "user
+data" field.
+
+**By hand.** Docker is the only requirement.
 
 ```bash
 git clone https://github.com/MJoDev/open-shield.git && cd open-shield

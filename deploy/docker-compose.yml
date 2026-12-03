@@ -39,6 +39,11 @@ services:
       OS_RESOLVER_IPV6: ${OS_RESOLVER_IPV6:-off}
       OS_TRUSTED_PROXY: ${OS_TRUSTED_PROXY:-}
       OS_REAL_IP_HEADER: ${OS_REAL_IP_HEADER:-X-Forwarded-For}
+    # Lets OS_BACKEND_URL name an application running on the host itself as
+    # host.docker.internal — inside this container, 'localhost' is the proxy.
+    # Docker Desktop defines the name already; on Linux this line does.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       engine:
         condition: service_healthy

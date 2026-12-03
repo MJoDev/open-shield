@@ -302,7 +302,7 @@ To lower one: explain why in the commit message.
 
 ## 6. The CI gate
 
-`.github/workflows/ci.yml` runs on every pull request. **All six checks are
+`.github/workflows/ci.yml` runs on every pull request. **All seven checks are
 required.**
 
 | Check | What it does | Approx. duration |
@@ -312,6 +312,7 @@ required.**
 | `vuln` | `govulncheck` over dependencies and toolchain | ~1 min |
 | `integration` | real PostgreSQL and Redis + the coverage floors | ~3 min |
 | `web` | types, tests and build of the dashboard | ~2 min |
+| `install` | `scripts/install.sh` as root on a fresh runner, then smoke, then a second run | ~5 min |
 | `stack` | real containers: E2E, smoke, short load and tamper demo | ~8 min |
 
 `.github/workflows/nightly.yml` runs in the early hours and on demand: 5-minute

@@ -306,7 +306,7 @@ Para bajarlo: explica por qué en el mensaje del commit.
 
 ## 6. El gate de CI
 
-`.github/workflows/ci.yml` corre en cada pull request. **Los seis checks son
+`.github/workflows/ci.yml` corre en cada pull request. **Los siete checks son
 obligatorios.**
 
 | Check | Qué hace | Duración aprox. |
@@ -316,6 +316,7 @@ obligatorios.**
 | `vuln` | `govulncheck` sobre dependencias y toolchain | ~1 min |
 | `integration` | PostgreSQL y Redis reales + los mínimos de cobertura | ~3 min |
 | `web` | tipos, tests y build del dashboard | ~2 min |
+| `install` | `scripts/install.sh` como root en un runner limpio, luego humo y una segunda ejecución | ~5 min |
 | `stack` | contenedores reales: E2E, humo, carga corta y demo de manipulación | ~8 min |
 
 `.github/workflows/nightly.yml` corre de madrugada y a demanda: fuzzing de 5
