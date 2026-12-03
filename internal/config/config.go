@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Engine is the rules engine's configuration.
@@ -48,9 +50,15 @@ type Dashboard struct {
 
 	AdminUser         string
 	AdminPasswordHash string
-	SessionSecret     string
-	SessionTTL        time.Duration
-	SecureCookies     bool
+
+	// AdminPasswordFromPlaintext records that AdminPasswordHash was derived
+	// at startup from OS_ADMIN_PASSWORD rather than supplied as a hash, so the
+	// entrypoint can say so in the log. The plaintext itself is not kept.
+	AdminPasswordFromPlaintext bool
+
+	SessionSecret string
+	SessionTTL    time.Duration
+	SecureCookies bool
 
 	// TrustedProxies are the networks whose X-Forwarded-For the dashboard
 	// believes when deciding which address a request came from. Empty means
@@ -94,19 +102,18 @@ func LoadEngine() (Engine, error) {
 func LoadDashboard() (Dashboard, error) {
 	var errs []error
 	cfg := Dashboard{
-		Addr:              str("OS_DASHBOARD_ADDR", ":8081"),
-		PostgresDSN:       required("OS_POSTGRES_DSN", &errs),
-		RedisAddr:         str("OS_REDIS_ADDR", "redis:6379"),
-		RedisPass:         str("OS_REDIS_PASSWORD", ""),
-		RedisDB:           integer("OS_REDIS_DB", 0, &errs),
-		EventsChannel:     str("OS_EVENTS_CHANNEL", "openshield:events"),
-		AdminUser:         str("OS_ADMIN_USER", "admin"),
-		AdminPasswordHash: required("OS_ADMIN_PASSWORD_HASH", &errs),
-		SessionSecret:     required("OS_SESSION_SECRET", &errs),
-		SessionTTL:        seconds("OS_SESSION_TTL_S", 8*3600, &errs),
-		SecureCookies:     boolean("OS_SECURE_COOKIES", false, &errs),
-		TrustedProxies:    prefixes("OS_TRUSTED_PROXY", &errs),
-		LogLevel:          str("OS_LOG_LEVEL", "info"),
+		Addr:           str("OS_DASHBOARD_ADDR", ":8081"),
+		PostgresDSN:    required("OS_POSTGRES_DSN", &errs),
+		RedisAddr:      str("OS_REDIS_ADDR", "redis:6379"),
+		RedisPass:      str("OS_REDIS_PASSWORD", ""),
+		RedisDB:        integer("OS_REDIS_DB", 0, &errs),
+		EventsChannel:  str("OS_EVENTS_CHANNEL", "openshield:events"),
+		AdminUser:      str("OS_ADMIN_USER", "admin"),
+		SessionSecret:  required("OS_SESSION_SECRET", &errs),
+		SessionTTL:     seconds("OS_SESSION_TTL_S", 8*3600, &errs),
+		SecureCookies:  boolean("OS_SECURE_COOKIES", false, &errs),
+		TrustedProxies: prefixes("OS_TRUSTED_PROXY", &errs),
+		LogLevel:       str("OS_LOG_LEVEL", "info"),
 	}
 
 	// A short secret is a weak secret. Refusing at startup is better than
@@ -115,12 +122,64 @@ func LoadDashboard() (Dashboard, error) {
 		errs = append(errs, errors.New(
 			"OS_SESSION_SECRET must be at least 32 characters; generate one with: openssl rand -hex 32"))
 	}
-	if cfg.AdminPasswordHash != "" && !strings.HasPrefix(cfg.AdminPasswordHash, "$2") {
-		errs = append(errs, errors.New(
-			"OS_ADMIN_PASSWORD_HASH must be a bcrypt hash (starts with $2a$/$2b$/$2y$), not a plaintext password"))
-	}
+	cfg.AdminPasswordHash, cfg.AdminPasswordFromPlaintext = adminPassword(&errs)
 
 	return cfg, errors.Join(errs...)
+}
+
+// adminPassword resolves the administrator's credential from exactly one of
+// OS_ADMIN_PASSWORD_HASH or OS_ADMIN_PASSWORD.
+//
+// The hash is the preferred form. The plaintext form exists for one-step
+// installs on managed platforms, where generating a bcrypt hash means running
+// a tool on another machine first, and where the '$$' escaping Compose needs
+// and the platform does not has already produced hashes that match no
+// password. It is hashed here, once, and only the hash leaves this function.
+//
+// Both at once is refused rather than resolved by precedence: with two
+// sources, whichever one the operator did not mean is the one that would
+// silently win.
+func adminPassword(errs *[]error) (hash string, fromPlaintext bool) {
+	hash = strings.TrimSpace(os.Getenv("OS_ADMIN_PASSWORD_HASH"))
+	// The plaintext is not trimmed: spaces may be part of the password.
+	plain := os.Getenv("OS_ADMIN_PASSWORD")
+
+	switch {
+	case hash != "" && plain != "":
+		*errs = append(*errs, errors.New(
+			"set OS_ADMIN_PASSWORD_HASH or OS_ADMIN_PASSWORD, not both"))
+		return "", false
+
+	case hash == "" && plain == "":
+		*errs = append(*errs, errors.New(
+			"OS_ADMIN_PASSWORD_HASH is required (or OS_ADMIN_PASSWORD, hashed at startup)"))
+		return "", false
+
+	case hash != "":
+		if !strings.HasPrefix(hash, "$2") {
+			*errs = append(*errs, errors.New(
+				"OS_ADMIN_PASSWORD_HASH must be a bcrypt hash (starts with $2a$/$2b$/$2y$), not a plaintext password; "+
+					"to supply the password itself, use OS_ADMIN_PASSWORD"))
+			return "", false
+		}
+		return hash, false
+	}
+
+	// A hash pasted into the plaintext variable would become the password,
+	// character for character. Nobody means that.
+	if strings.HasPrefix(plain, "$2a$") || strings.HasPrefix(plain, "$2b$") || strings.HasPrefix(plain, "$2y$") {
+		*errs = append(*errs, errors.New(
+			"OS_ADMIN_PASSWORD holds a bcrypt hash; put it in OS_ADMIN_PASSWORD_HASH instead"))
+		return "", false
+	}
+
+	derived, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
+	if err != nil {
+		// bcrypt rejects passwords over 72 bytes rather than truncating them.
+		*errs = append(*errs, fmt.Errorf("OS_ADMIN_PASSWORD cannot be hashed: %w", err))
+		return "", false
+	}
+	return string(derived), true
 }
 
 // prefixes parses a list of CIDR blocks separated by commas or whitespace.

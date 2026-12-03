@@ -90,6 +90,12 @@ func run() error {
 	log := newLogger(cfg.LogLevel)
 	slog.SetDefault(log)
 	log.Info("starting open-shield dashboard api", "version", version, "addr", cfg.Addr)
+	if cfg.AdminPasswordFromPlaintext {
+		// Accepted, but worth saying once: the plaintext now sits in whatever
+		// stores this process's environment.
+		log.Warn("administrator password read in plaintext from OS_ADMIN_PASSWORD; " +
+			"prefer OS_ADMIN_PASSWORD_HASH (dashboard-api -hash-password)")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

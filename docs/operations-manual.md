@@ -44,6 +44,12 @@ The last command prints the complete line to paste into `deploy/.env`.
 > pasting it unescaped makes the container receive an empty string — and the
 > only symptom is that no password ever works.
 
+Alternatively, set `OS_ADMIN_PASSWORD` to the password itself and leave
+`OS_ADMIN_PASSWORD_HASH` empty: the dashboard hashes it at startup and logs a
+warning. It exists for managed platforms; on a host you own the hash is better,
+because the plaintext otherwise sits in `deploy/.env`. Setting both refuses to
+start.
+
 ### 2.2 The backend to protect
 
 In `deploy/.env`:

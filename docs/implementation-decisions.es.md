@@ -376,6 +376,40 @@ entrada del dashboard.
 
 ---
 
+## 12. La contraseña del administrador puede darse en claro
+
+**Qué dice el documento.** Nada sobre la forma de la credencial; la
+implementación eligió desde el principio un hash bcrypt en
+`OS_ADMIN_PASSWORD_HASH`, de modo que en un despliegue no existe ninguna
+contraseña en claro.
+
+**Qué hace el código.** Se acepta `OS_ADMIN_PASSWORD` como alternativa. El
+cargador de configuración la hashea con bcrypt una sola vez, al arrancar, y solo
+el hash sale del cargador; el dashboard registra un aviso siempre que se usa
+esta forma. Definir ambas variables impide el arranque, igual que un hash bcrypt
+pegado en la variable en claro y una contraseña de más de los 72 bytes que
+admite bcrypt.
+
+**Por qué.** En una plataforma gestionada, la forma con hash convierte el primer
+paso de una instalación de un botón en "ejecuta una herramienta en otra
+máquina", y es el paso que ha fallado en la práctica: Compose exige doblar cada
+`$` y Railway no, así que la línea escapada pegada en la plataforma produjo un
+hash que no correspondía a ninguna contraseña. La forma en claro elimina tanto
+el paso fuera de la plataforma como el escapado.
+
+El coste es un secreto en claro en el almacén de variables de la plataforma. Ese
+almacén ya guarda `OS_SESSION_SECRET`, que falsifica una sesión de administrador
+sin contraseña alguna, y las credenciales de la base de datos, que llegan
+directamente al registro de auditoría; la contraseña del administrador no añade
+un alcance que esas no tengan ya. En un host propio el balance es otro —la
+contraseña en claro quedaría en `deploy/.env` en disco—, así que el hash sigue
+siendo el valor documentado por defecto y el aviso lo recuerda. Rechazar ambas a
+la vez en lugar de elegir una es deliberado: con dos fuentes, la que el operador
+no quería es la que ganaría en silencio. Ver `platform-deployment-plan.es.md`
+§3.3.
+
+---
+
 ## Fuera de alcance en esta versión
 
 Con su punto de anclaje ya preparado:

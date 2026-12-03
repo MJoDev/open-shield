@@ -14,9 +14,9 @@ hash generated on another machine. This document plans how to get back to
 *one step* on the platforms people actually reach for, and says plainly which
 ones cannot host open-shield at all.
 
-It is a plan, not a guide. Nothing here is implemented yet; each phase in §6
-ends in a file in the repository and a worked deployment document like
-`deploy-railway.md`.
+It is a plan, not a guide. Phase 1 is implemented; the rest is not yet. Each
+phase in §6 ends in a file in the repository and a worked deployment document
+like `deploy-railway.md`.
 
 ---
 
@@ -204,7 +204,7 @@ Notes on the rows that need more than a file:
 
 | Phase | Deliverable | Covers |
 |---|---|---|
-| 1 | `OS_ADMIN_PASSWORD` (§3.3) | Removes the off-platform step from every managed install |
+| 1 | `OS_ADMIN_PASSWORD` (§3.3) — **done** | Removes the off-platform step from every managed install |
 | 2 | `scripts/install.sh` + cloud-init (§4) | Every VPS provider |
 | 3 | Railway template (§3) | The deployment already in use |
 | 4 | `deploy/render.yaml` and DigitalOcean app spec | Two one-button platforms, defined in the repo |

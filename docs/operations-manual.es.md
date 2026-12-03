@@ -44,6 +44,12 @@ El último comando imprime la línea completa para pegar en `deploy/.env`.
 > `$2a$10$`, así que pegarlo sin escapar hace que el contenedor reciba una
 > cadena vacía — y el único síntoma es que ninguna contraseña funciona nunca.
 
+Como alternativa, define `OS_ADMIN_PASSWORD` con la contraseña misma y deja
+`OS_ADMIN_PASSWORD_HASH` vacío: el dashboard la hashea al arrancar y registra un
+aviso. Existe para las plataformas gestionadas; en un host propio es mejor el
+hash, porque si no la contraseña en claro queda en `deploy/.env`. Definir ambas
+impide el arranque.
+
 ### 2.2 El backend a proteger
 
 En `deploy/.env`:

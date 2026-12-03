@@ -369,6 +369,36 @@ anything, which is every rule in the chain and the dashboard's front door.
 
 ---
 
+## 12. The administrator password may be supplied in plaintext
+
+**What the document says.** Nothing about the form of the credential; the
+implementation chose a bcrypt hash in `OS_ADMIN_PASSWORD_HASH` from the start,
+so no plaintext password exists anywhere in a deployment.
+
+**What the code does.** `OS_ADMIN_PASSWORD` is accepted as an alternative. The
+configuration loader hashes it with bcrypt once, at startup, and only the hash
+leaves the loader; the dashboard logs a warning whenever this form is used.
+Setting both variables refuses to start, as does a bcrypt hash pasted into the
+plaintext variable and a password longer than bcrypt's 72 bytes.
+
+**Why.** On a managed platform the hash form makes the first step of a
+one-button install "run a tool on another machine", and it is the step that has
+failed in practice: Compose needs every `$` doubled and Railway does not, so the
+escaped line pasted into the platform produced a hash that matched no password.
+The plaintext form removes both the off-platform step and the escaping.
+
+The cost is a plaintext secret in the platform's variable store. That store
+already holds `OS_SESSION_SECRET`, which forges an administrator session without
+any password at all, and the database credentials, which reach the audit log
+directly; the administrator password adds no reach those do not already have.
+On a host you own the trade is different — the plaintext would sit in
+`deploy/.env` on disk — so the hash stays the documented default and the
+warning says so. Refusing both at once rather than picking one is deliberate:
+with two sources, the one the operator did not mean is the one that would
+silently win. See `platform-deployment-plan.md` §3.3.
+
+---
+
 ## Out of scope in this version
 
 With its anchor point already in place:

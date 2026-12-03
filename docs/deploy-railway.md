@@ -66,6 +66,11 @@ All services must live in **one Railway project**: private networking
   unescaped** — doubling it there produces a hash that matches no password and a
   sign-in screen that simply never accepts you.
 
+  Or skip the hash: set `OS_ADMIN_PASSWORD` to the password itself in §4.3
+  instead of `OS_ADMIN_PASSWORD_HASH`. The dashboard hashes it at startup and
+  logs a warning; the trade-off is that the plaintext sits in Railway's variable
+  store, like the session secret beside it. Set one or the other, never both.
+
 ---
 
 ## 3. Private networking is IPv6-only
@@ -143,7 +148,7 @@ OS_REDIS_PASSWORD=${{Redis.REDISPASSWORD}}
 OS_ENGINE_URL=http://engine.railway.internal:8080
 OS_DASHBOARD_ADDR=:8081
 OS_ADMIN_USER=admin
-OS_ADMIN_PASSWORD_HASH=<the raw bcrypt hash>
+OS_ADMIN_PASSWORD_HASH=<the raw bcrypt hash>     # or OS_ADMIN_PASSWORD=<the password>
 OS_SESSION_SECRET=<openssl rand -hex 32>
 OS_SESSION_TTL_S=28800
 OS_SECURE_COOKIES=true
