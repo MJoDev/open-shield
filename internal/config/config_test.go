@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // §5.5 makes a promise these tests hold the code to: every setting comes from
@@ -34,7 +36,7 @@ func setEnv(t *testing.T, vars map[string]string) {
 		"OS_AUDIT_BUFFER", "OS_EVENTS_CHANNEL",
 		"OS_RATELIMIT_REQUESTS", "OS_RATELIMIT_WINDOW_S",
 		"OS_MAX_BODY_INSPECT_BYTES", "OS_LOG_LEVEL",
-		"OS_ADMIN_USER", "OS_ADMIN_PASSWORD_HASH", "OS_SESSION_SECRET",
+		"OS_ADMIN_USER", "OS_ADMIN_PASSWORD_HASH", "OS_ADMIN_PASSWORD", "OS_SESSION_SECRET",
 		"OS_SESSION_TTL_S", "OS_SECURE_COOKIES", "OS_TRUSTED_PROXY",
 	}
 	for _, key := range known {
@@ -277,6 +279,139 @@ func TestLoadDashboardAcceptsEveryBcryptVariant(t *testing.T) {
 				t.Fatalf("LoadDashboard rejected a %s hash: %v", prefix, err)
 			}
 		})
+	}
+}
+
+// --- OS_ADMIN_PASSWORD -------------------------------------------------------
+//
+// The plaintext form exists so a one-button install on a managed platform does
+// not begin with "hash this password on another machine". These tests pin what
+// makes it safe to offer: it is hashed once and only the hash survives, it can
+// never be combined with the hash form, and the mistakes it invites fail at
+// startup with the variable named.
+
+// plaintextEnv is a valid dashboard configuration that supplies the password
+// itself instead of its hash.
+func plaintextEnv(password string) map[string]string {
+	return map[string]string{
+		"OS_POSTGRES_DSN":   validDSN,
+		"OS_ADMIN_PASSWORD": password,
+		"OS_SESSION_SECRET": validSecret,
+	}
+}
+
+func TestLoadDashboardHashesAPlaintextPassword(t *testing.T) {
+	const password = "una contraseña larga y aleatoria"
+	setEnv(t, plaintextEnv(password))
+
+	cfg, err := LoadDashboard()
+	if err != nil {
+		t.Fatalf("LoadDashboard: %v", err)
+	}
+	if !cfg.AdminPasswordFromPlaintext {
+		t.Error("AdminPasswordFromPlaintext = false, want true so startup can warn")
+	}
+	if strings.Contains(cfg.AdminPasswordHash, password) {
+		t.Fatal("the plaintext password survived into the configuration")
+	}
+	// The derived hash must be what sign-in compares against, spaces included:
+	// a password is not trimmed.
+	if err := bcrypt.CompareHashAndPassword([]byte(cfg.AdminPasswordHash), []byte(password)); err != nil {
+		t.Fatalf("derived hash does not match the configured password: %v", err)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(cfg.AdminPasswordHash), []byte(strings.TrimSpace(password)+" ")); err == nil {
+		t.Fatal("derived hash matches a different password")
+	}
+}
+
+func TestLoadDashboardKeepsSurroundingSpacesInAPlaintextPassword(t *testing.T) {
+	const password = "  espacios a los lados  "
+	setEnv(t, plaintextEnv(password))
+
+	cfg, err := LoadDashboard()
+	if err != nil {
+		t.Fatalf("LoadDashboard: %v", err)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(cfg.AdminPasswordHash), []byte(password)); err != nil {
+		t.Fatalf("the password was altered before hashing: %v", err)
+	}
+}
+
+func TestLoadDashboardMarksAHashAsNotFromPlaintext(t *testing.T) {
+	setEnv(t, dashboardEnv(nil))
+
+	cfg, err := LoadDashboard()
+	if err != nil {
+		t.Fatalf("LoadDashboard: %v", err)
+	}
+	if cfg.AdminPasswordFromPlaintext {
+		t.Error("AdminPasswordFromPlaintext = true for a configured hash")
+	}
+	if cfg.AdminPasswordHash != validHash {
+		t.Errorf("AdminPasswordHash = %q, want the configured hash unchanged", cfg.AdminPasswordHash)
+	}
+}
+
+// With two sources, whichever one the operator did not mean would be the one
+// that silently wins. Refusing is the only answer that cannot be wrong.
+func TestLoadDashboardRefusesBothPasswordForms(t *testing.T) {
+	setEnv(t, dashboardEnv(map[string]string{"OS_ADMIN_PASSWORD": "otra contraseña"}))
+
+	_, err := LoadDashboard()
+	if err == nil {
+		t.Fatal("LoadDashboard accepted a hash and a plaintext password at once")
+	}
+	for _, want := range []string{"OS_ADMIN_PASSWORD_HASH", "OS_ADMIN_PASSWORD", "not both"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q:\n%v", want, err)
+		}
+	}
+}
+
+func TestLoadDashboardNamesBothFormsWhenNoPasswordIsSet(t *testing.T) {
+	setEnv(t, map[string]string{"OS_POSTGRES_DSN": validDSN, "OS_SESSION_SECRET": validSecret})
+
+	_, err := LoadDashboard()
+	if err == nil {
+		t.Fatal("LoadDashboard succeeded with no administrator password")
+	}
+	for _, want := range []string{"OS_ADMIN_PASSWORD_HASH", "OS_ADMIN_PASSWORD,"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q:\n%v", want, err)
+		}
+	}
+}
+
+// A hash pasted into the plaintext variable would become the password, all
+// sixty characters of it.
+func TestLoadDashboardRejectsAHashInThePlaintextVariable(t *testing.T) {
+	for _, prefix := range []string{"$2a$", "$2b$", "$2y$"} {
+		t.Run(prefix, func(t *testing.T) {
+			setEnv(t, plaintextEnv(prefix+"10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"))
+
+			_, err := LoadDashboard()
+			if err == nil {
+				t.Fatal("LoadDashboard accepted a bcrypt hash as a plaintext password")
+			}
+			if !strings.Contains(err.Error(), "OS_ADMIN_PASSWORD_HASH instead") {
+				t.Errorf("error = %q, want it to point at OS_ADMIN_PASSWORD_HASH", err)
+			}
+		})
+	}
+}
+
+// bcrypt refuses more than 72 bytes rather than truncating. Truncating would
+// make every password sharing the first 72 bytes valid, so the refusal is
+// right — it just has to surface at startup, naming the variable.
+func TestLoadDashboardRejectsAPlaintextPasswordBcryptCannotHash(t *testing.T) {
+	setEnv(t, plaintextEnv(strings.Repeat("a", 73)))
+
+	_, err := LoadDashboard()
+	if err == nil {
+		t.Fatal("LoadDashboard accepted a 73-byte password")
+	}
+	if !strings.Contains(err.Error(), "OS_ADMIN_PASSWORD") {
+		t.Errorf("error = %q, want it to name OS_ADMIN_PASSWORD", err)
 	}
 }
 

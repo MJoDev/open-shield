@@ -70,6 +70,12 @@ privada (`*.railway.internal`) no cruza las fronteras de un proyecto.
   ninguna contraseña y una pantalla de acceso que sencillamente nunca te deja
   entrar.
 
+  O sáltate el hash: en el §4.3 define `OS_ADMIN_PASSWORD` con la contraseña
+  misma en lugar de `OS_ADMIN_PASSWORD_HASH`. El dashboard la hashea al arrancar
+  y registra un aviso; el coste es que la contraseña en claro queda en el
+  almacén de variables de Railway, como el secreto de sesión que tiene al lado.
+  Define una u otra, nunca ambas.
+
 ---
 
 ## 3. La red privada es solo IPv6
@@ -151,7 +157,7 @@ OS_REDIS_PASSWORD=${{Redis.REDISPASSWORD}}
 OS_ENGINE_URL=http://engine.railway.internal:8080
 OS_DASHBOARD_ADDR=:8081
 OS_ADMIN_USER=admin
-OS_ADMIN_PASSWORD_HASH=<el hash bcrypt en crudo>
+OS_ADMIN_PASSWORD_HASH=<el hash bcrypt en crudo>     # o OS_ADMIN_PASSWORD=<la contraseña>
 OS_SESSION_SECRET=<openssl rand -hex 32>
 OS_SESSION_TTL_S=28800
 OS_SECURE_COOKIES=true
