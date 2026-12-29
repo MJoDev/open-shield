@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -59,6 +60,9 @@ type harnessOptions struct {
 	// engineURL points the audit client somewhere other than the stand-in
 	// engine, so that "the engine is not there at all" can be exercised.
 	engineURL string
+	// trusted and realIPHeader configure whose forwarding header is believed.
+	trusted      []netip.Prefix
+	realIPHeader string
 }
 
 func newHarness(t *testing.T, opts harnessOptions) *apiTest {
@@ -125,6 +129,9 @@ func newHarness(t *testing.T, opts harnessOptions) *apiTest {
 		SPA:      spa,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Version:  "test",
+
+		TrustedProxies: opts.trusted,
+		RealIPHeader:   opts.realIPHeader,
 	}).Handler())
 	t.Cleanup(srv.Close)
 
@@ -403,6 +410,47 @@ func TestLoginThrottlesRepeatedFailures(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("status = %d after the limiter tripped, want 429", resp.StatusCode)
+	}
+}
+
+// The failure this configuration exists to prevent: behind an edge whose own
+// address rotates, a throttle keyed on that address gives a guesser a fresh
+// counter whenever the edge changes, and never trips.
+func TestLoginThrottleHoldsAcrossRotatingEdgeHops(t *testing.T) {
+	h := newHarness(t, harnessOptions{
+		trusted:      mustPrefixes(t, "127.0.0.0/8", "::1/128"),
+		realIPHeader: "X-Real-IP",
+	})
+
+	guess := func(client string, i int) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, h.server.URL+"/api/v1/login",
+			strings.NewReader(`{"user":"admin","password":"guess"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Real-IP", client)
+		// A different forged entry and a different edge hop every time.
+		req.Header.Set("X-Forwarded-For",
+			fmt.Sprintf("192.0.2.%d, %s, 152.233.23.%d", i+1, client, 193+i))
+		resp, err := h.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	for i := 0; i < loginMaxFailures; i++ {
+		if status := guess("203.0.113.50", i); status != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want 401 before the limit", i+1, status)
+		}
+	}
+	if status := guess("203.0.113.50", loginMaxFailures); status != http.StatusTooManyRequests {
+		t.Fatalf("status = %d after %d failures, want 429", status, loginMaxFailures)
+	}
+	if status := guess("203.0.113.51", 0); status != http.StatusUnauthorized {
+		t.Fatalf("another client got %d, want 401: it must not share the counter", status)
 	}
 }
 
@@ -805,7 +853,7 @@ func TestAMissingSPABuildIsReported(t *testing.T) {
 // trusted networks. Reading the header from an unconfigured deployment — which
 // is what this test used to assert — is the behaviour that was removed.
 func TestClientIPUsesTheProxyAddressOnlyWhenItIsTrusted(t *testing.T) {
-	trusted := trustedProxies(mustPrefixes(t, "10.0.0.0/8"))
+	trusted := clientResolver{trusted: mustPrefixes(t, "10.0.0.0/8")}
 
 	for name, c := range map[string]struct {
 		remote    string

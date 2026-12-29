@@ -42,7 +42,7 @@ type Server struct {
 	version   string
 
 	logins  *loginLimiter
-	trusted trustedProxies
+	clients clientResolver
 }
 
 // Options configures the dashboard server.
@@ -57,10 +57,13 @@ type Options struct {
 	SPA     fs.FS
 	Logger  *slog.Logger
 	Version string
-	// TrustedProxies are the networks whose X-Forwarded-For is believed.
+	// TrustedProxies are the networks whose RealIPHeader is believed.
 	// Empty — the default — means the peer address is used and the header is
 	// ignored, which is what keeps the sign-in throttle countable.
 	TrustedProxies []netip.Prefix
+	// RealIPHeader names the header those networks carry the client's address
+	// in. Empty means X-Forwarded-For.
+	RealIPHeader string
 }
 
 // New returns a dashboard server.
@@ -79,7 +82,7 @@ func New(opts Options) *Server {
 		log:       opts.Logger,
 		version:   opts.Version,
 		logins:    newLoginLimiter(loginMaxFailures, loginWindow),
-		trusted:   trustedProxies(opts.TrustedProxies),
+		clients:   clientResolver{trusted: opts.TrustedProxies, header: opts.RealIPHeader},
 	}
 }
 
@@ -131,7 +134,7 @@ type loginRequest struct {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Without this, a single administrator account with no lockout is an open
 	// invitation to an offline-speed online guessing attack.
-	if !s.logins.allow(s.trusted.clientIP(r)) {
+	if !s.logins.allow(s.clients.clientIP(r)) {
 		writeJSON(w, http.StatusTooManyRequests, apiError{
 			Error: "too many failed sign-in attempts; try again later"})
 		return
@@ -145,13 +148,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	token, err := s.sessions.Login(req.User, req.Password)
 	if err != nil {
-		s.logins.fail(s.trusted.clientIP(r))
-		s.log.Warn("failed sign-in", "user", req.User, "ip", s.trusted.clientIP(r))
+		s.logins.fail(s.clients.clientIP(r))
+		s.log.Warn("failed sign-in", "user", req.User, "ip", s.clients.clientIP(r))
 		writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid credentials"})
 		return
 	}
 
-	s.logins.reset(s.trusted.clientIP(r))
+	s.logins.reset(s.clients.clientIP(r))
 	s.sessions.SetCookie(w, token)
 
 	// A sign-in is administrative access, which §6.1 puts on the record. It is
@@ -159,7 +162,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// would lock an operator out of the tool they need in order to find out
 	// why the engine is unreachable.
 	if err := s.auditor.RecordAdmin(r.Context(), req.User, "login", map[string]any{
-		"ip": s.trusted.clientIP(r),
+		"ip": s.clients.clientIP(r),
 	}); err != nil {
 		s.log.Warn("could not record the sign-in", "error", err)
 	}
@@ -324,7 +327,7 @@ func (s *Server) handlePatchRule(w http.ResponseWriter, r *http.Request) {
 	if err := s.auditor.RecordAdmin(r.Context(), actor, "rule.set_enabled", map[string]any{
 		"rule":    name,
 		"enabled": *req.Enabled,
-		"ip":      s.trusted.clientIP(r),
+		"ip":      s.clients.clientIP(r),
 	}); err != nil {
 		s.refuseUnaudited(w, err)
 		return
@@ -383,7 +386,7 @@ func (s *Server) handleAddIPRule(w http.ResponseWriter, r *http.Request) {
 		"cidr":   req.CIDR,
 		"target": req.Action,
 		"note":   req.Note,
-		"ip":     s.trusted.clientIP(r),
+		"ip":     s.clients.clientIP(r),
 	}); err != nil {
 		s.refuseUnaudited(w, err)
 		return
@@ -412,7 +415,7 @@ func (s *Server) handleDeleteIPRule(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.auditor.RecordAdmin(r.Context(), actor, "ipblock.delete", map[string]any{
 		"cidr": prefix,
-		"ip":   s.trusted.clientIP(r),
+		"ip":   s.clients.clientIP(r),
 	}); err != nil {
 		s.refuseUnaudited(w, err)
 		return

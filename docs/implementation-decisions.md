@@ -332,10 +332,11 @@ where that address comes from, because on a single VPS the question does not
 arise: the address that opens the connection is the client's.
 
 **What the code does.** Both the proxy and the dashboard now read the address
-from `X-Forwarded-For` only when the connection arrives from a network listed
-in `OS_TRUSTED_PROXY`, and they walk the list from the right, stopping at the
-first address outside that set. Unset — the default — the header is ignored
-entirely and the peer address stands.
+from the header named by `OS_REAL_IP_HEADER`, and only when the connection
+arrives from a network listed in `OS_TRUSTED_PROXY`. `X-Forwarded-For`, the
+default, is walked from the right, stopping at the first address outside that
+set; any other header must hold a single address. With no network listed — the
+default — the header is ignored entirely and the peer address stands.
 
 **Why.** Behind an edge that terminates the connection, every request carries
 the edge's address. Keyed on that, `ipblock` and `ratelimit` count the whole
@@ -358,9 +359,27 @@ Picking the header is not a detail either. On a first deployment we chose
 extended by a client. Measurement said otherwise: a request carrying a
 hand-written value was logged verbatim, which proves the edge does not set it,
 and that a header only an edge *should* write is worthless unless that edge
-actually does. `X-Forwarded-For` with a narrow trusted range is the weaker-
-looking option that is actually sound, because the right-to-left walk makes the
-attacker's entries unreachable rather than trusting the header's provenance.
+actually does.
+
+We then moved to `X-Forwarded-For` with a narrow trusted range, reasoning that
+the right-to-left walk makes the attacker's entries unreachable whatever the
+header's provenance. That holds, but it assumes every hop of the edge is inside
+the range. Railway's edge connects from `100.64.0.0/10` and also appends a public
+address of its own, which rotates. On 2026-12-29 its HTTP log and the proxy's
+access log disagreed about the same request: the walk had stopped at
+`152.233.23.194`, a hop of the edge. Nothing could be forged, and nothing was
+protected either: rate limits and IP rules acted on Railway's addresses.
+
+On Railway the header is therefore `X-Real-IP`, which the platform documents as
+the client's address and which its edge overwrites: in another service on the
+platform, a sign-in throttle keyed on it tripped on the sixth attempt with both
+headers forged. It is not the default, because an edge that merely passes
+`X-Real-IP` through leaves it to the client. For the same reason a missing or
+malformed value falls back to the peer address, never to another header.
+
+The dashboard ignored `OS_REAL_IP_HEADER` until this change and always read
+`X-Forwarded-For`, so the two components could attribute one request to two
+addresses. They now share both settings.
 
 **The rule this leaves.** An address is usable as a control input only when a
 trusted edge writes it and a client cannot extend it past that point. The

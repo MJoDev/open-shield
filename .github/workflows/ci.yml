@@ -286,6 +286,12 @@ jobs:
       - name: Tests end-to-end
         run: make test-e2e GO_RUN_HOST=
 
+      # The stack above trusts no edge, so nothing in it exercises real_ip. This
+      # runs the image it just built the way a managed platform would, against a
+      # rotating edge hop and forged headers.
+      - name: Dirección real del cliente
+        run: OS_PROXY_IMAGE=open-shield-proxy:dev make test-real-ip
+
       # The quick check a person runs by hand after a deployment, kept as a gate
       # because it is the one output a human actually reads. It runs after the
       # end-to-end suite rather than before: both burst the rate limit from the

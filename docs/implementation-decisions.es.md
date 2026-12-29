@@ -334,11 +334,12 @@ dice de dónde sale esa dirección, porque en un solo VPS la pregunta no existe:
 la dirección que abre la conexión es la del cliente.
 
 **Lo que hace el código.** Tanto el proxy como el dashboard leen ahora la
-dirección de `X-Forwarded-For` únicamente cuando la conexión llega desde una red
-declarada en `OS_TRUSTED_PROXY`, y recorren la lista desde la derecha,
-deteniéndose en la primera dirección que quede fuera de ese conjunto. Sin
-definir —el valor por defecto— la cabecera se ignora por completo y prevalece la
-dirección del par.
+dirección de la cabecera que nombra `OS_REAL_IP_HEADER`, y únicamente cuando la
+conexión llega desde una red declarada en `OS_TRUSTED_PROXY`. `X-Forwarded-For`,
+el valor por defecto, se recorre desde la derecha hasta la primera dirección que
+quede fuera de ese conjunto; cualquier otra cabecera debe contener una sola
+dirección. Sin ninguna red declarada —el valor por defecto— la cabecera se
+ignora por completo y prevalece la dirección del par.
 
 **Por qué.** Detrás de un borde que termina la conexión, cada petición lleva la
 dirección de ese borde. Indexados por ella, `ipblock` y `ratelimit` cuentan
@@ -363,10 +364,30 @@ Elegir la cabecera tampoco es un detalle. En el primer despliegue escogimos
 puede ser extendida por un cliente. La medición dijo otra cosa: una petición con
 un valor puesto a mano quedó registrada tal cual, lo que demuestra que el borde
 no la escribe, y que una cabecera que *debería* escribir un borde no vale nada
-si ese borde no lo hace. `X-Forwarded-For` con un rango de confianza estrecho es
-la opción que parece más débil y es la sólida, porque el recorrido de derecha a
-izquierda vuelve inalcanzables las entradas del atacante en lugar de fiarse de
-la procedencia de la cabecera.
+si ese borde no lo hace.
+
+Pasamos entonces a `X-Forwarded-For` con un rango de confianza estrecho,
+razonando que el recorrido de derecha a izquierda vuelve inalcanzables las
+entradas del atacante sea cual sea la procedencia de la cabecera. Eso es cierto,
+pero supone que todos los saltos del borde están dentro del rango. El borde de
+Railway conecta desde `100.64.0.0/10` y además añade una dirección pública
+propia, que rota. El 2026-12-29 su registro HTTP y el registro de acceso del
+proxy discrepaban sobre la misma petición: el recorrido se había detenido en
+`152.233.23.194`, un salto del borde. No se podía falsificar nada, y tampoco se
+protegía nada: el límite de tasa y las reglas de IP actuaban sobre direcciones
+de Railway.
+
+Por eso en Railway la cabecera es `X-Real-IP`, que la plataforma documenta como
+la dirección del cliente y que su borde sobrescribe: en otro servicio de la
+plataforma, un limitador de acceso indexado por ella se activó al sexto intento
+con ambas cabeceras falsificadas. No es el valor por defecto, porque un borde que
+se limite a dejar pasar `X-Real-IP` se la entrega al cliente. Por la misma razón,
+un valor ausente o malformado recurre a la dirección del par, nunca a otra
+cabecera.
+
+Hasta este cambio el dashboard ignoraba `OS_REAL_IP_HEADER` y leía siempre
+`X-Forwarded-For`, así que los dos componentes podían atribuir una misma petición
+a dos direcciones. Ahora comparten ambos ajustes.
 
 **La regla que queda.** Una dirección sirve como entrada de un control solo
 cuando un borde de confianza la escribe y el cliente no puede extenderla más

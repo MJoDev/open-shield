@@ -44,6 +44,11 @@ export OS_BACKEND_URL OS_SERVER_NAME OS_LISTEN_PORT OS_RESOLVER OS_RESOLVER_IPV6
 # silently useless rather than visibly broken. Trusting the header is only safe
 # when something in front is known to overwrite it, which is why this is opt-in
 # rather than a default. See OS_TRUSTED_PROXY in deploy/.env.example.
+#
+# The header is a deployment's own choice for the same reason. X-Forwarded-For
+# suits an edge whose every hop is inside OS_TRUSTED_PROXY; one that appends a
+# public address of its own (Railway) needs the header it overwrites instead.
+# scripts/test-real-ip.sh checks both.
 mkdir -p /etc/nginx/realip
 rm -f /etc/nginx/realip/*.conf
 if [ -n "${OS_TRUSTED_PROXY:-}" ]; then

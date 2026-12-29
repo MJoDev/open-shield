@@ -58,7 +58,7 @@ Toda topología gestionada reutiliza los cuatro ajustes que introdujo
 
 | Ajuste | Decide | Según la plataforma |
 |---|---|---|
-| `OS_LISTEN_PORT` / `PORT` | el puerto en el que escucha el proxy | lo inyecta la plataforma |
+| `OS_LISTEN_PORT` / `PORT` | el puerto en el que escucha el proxy | lo inyecta la plataforma, o se fija al puerto destino del dominio público |
 | `OS_RESOLVER*` | cómo resuelve OpenResty los nombres privados | depende de si el DNS privado es IPv4, IPv6 o ambos |
 | `OS_TRUSTED_PROXY` | qué pares pueden fijar la dirección del cliente | el rango de direcciones del borde |
 | `OS_REAL_IP_HEADER` | qué cabecera la transporta | la cabecera que el borde sobrescribe |
@@ -88,7 +88,7 @@ uno a uno.
 - Todas las variables de `deploy-railway.md` §4, con las referencias entre
   servicios (`${{Postgres.DATABASE_URL}}`, `engine.railway.internal`) ya
   rellenadas, y `OS_RESOLVER_IPV6=on`, `OS_TRUSTED_PROXY=100.64.0.0/10`,
-  `OS_REAL_IP_HEADER=X-Forwarded-For` y `OS_SECURE_COOKIES=true` predefinidas.
+  `OS_REAL_IP_HEADER=X-Real-IP` y `OS_SECURE_COOKIES=true` predefinidas.
 - `OS_SESSION_SECRET` generado por la propia plantilla (con la función de
   generación de secretos de las plantillas de Railway; confirmar su nombre
   actual antes de publicar).
@@ -182,7 +182,7 @@ documento.
 
 | Plataforma | Mecanismo de un paso | Red privada | Almacenes de datos | Cabecera de dirección del cliente | Veredicto |
 |---|---|---|---|---|---|
-| **Railway** | Plantilla | `*.railway.internal`, solo IPv6 | Postgres y Redis del catálogo | `X-Forwarded-For`, borde desde `100.64.0.0/10` (medido) | Soportado, plantilla planificada (§3) |
+| **Railway** | Plantilla | `*.railway.internal`, solo IPv6 | Postgres y Redis del catálogo | `X-Real-IP`, borde desde `100.64.0.0/10` (medido) | Soportado, plantilla planificada (§3) |
 | **Render** | Blueprint (`render.yaml`) + botón "Deploy to Render" | Servicios privados en la red interna | Postgres gestionado, Key Value (compatible con Redis) | Por medir | Muy adecuado; el Blueprint es un archivo del repo |
 | **DigitalOcean App Platform** | App spec + botón "Deploy to DigitalOcean" | Puertos de servicio internos | Postgres gestionado, almacén gestionado compatible con Redis | `do-connecting-ip` (por medir) | Muy adecuado |
 | **Koyeb** | Definición de servicio, botón de despliegue | Malla de servicios privada | Postgres gestionado; Redis externo | Por medir | Posible; Redis es una dependencia externa |
@@ -227,7 +227,8 @@ otra máquina y hashea tu contraseña".
 Cada fase está terminada cuando:
 
 1. su despliegue pasa `scripts/smoke.sh` sin cambios;
-2. la lista de eventos muestra direcciones de cliente reales y distintas: la
+2. la lista de eventos muestra la dirección real del cliente, contrastada con el
+   registro de la propia plataforma y no solo distinta entre entradas: la
    comprobación que demuestra que `OS_TRUSTED_PROXY` y `OS_REAL_IP_HEADER` son
    correctos;
 3. el engine no tiene dirección pública, verificado desde fuera;

@@ -37,7 +37,7 @@ func setEnv(t *testing.T, vars map[string]string) {
 		"OS_RATELIMIT_REQUESTS", "OS_RATELIMIT_WINDOW_S",
 		"OS_MAX_BODY_INSPECT_BYTES", "OS_LOG_LEVEL",
 		"OS_ADMIN_USER", "OS_ADMIN_PASSWORD_HASH", "OS_ADMIN_PASSWORD", "OS_SESSION_SECRET",
-		"OS_SESSION_TTL_S", "OS_SECURE_COOKIES", "OS_TRUSTED_PROXY",
+		"OS_SESSION_TTL_S", "OS_SECURE_COOKIES", "OS_TRUSTED_PROXY", "OS_REAL_IP_HEADER",
 	}
 	for _, key := range known {
 		t.Setenv(key, "")
@@ -459,7 +459,7 @@ func TestBothServicesReadTheSameSharedSettings(t *testing.T) {
 	}
 }
 
-// OS_TRUSTED_PROXY decides whose X-Forwarded-For the dashboard believes. A
+// OS_TRUSTED_PROXY decides whose OS_REAL_IP_HEADER the dashboard believes. A
 // typo that silently dropped an entry would leave the sign-in throttle keyed on
 // an address the client chooses, so a malformed block has to stop startup.
 func TestLoadDashboardRejectsAMalformedTrustedProxy(t *testing.T) {
@@ -514,5 +514,37 @@ func TestLoadDashboardTrustsNoProxyByDefault(t *testing.T) {
 	}
 	if len(cfg.TrustedProxies) != 0 {
 		t.Fatalf("TrustedProxies = %v, want none by default", cfg.TrustedProxies)
+	}
+}
+
+// The dashboard used to read X-Forwarded-For whatever this said, so the proxy
+// and the dashboard could disagree about who sent the same request.
+func TestLoadDashboardReadsTheRealIPHeader(t *testing.T) {
+	for value, want := range map[string]string{
+		"":            "X-Forwarded-For",
+		"X-Real-IP":   "X-Real-IP",
+		" X-Real-IP ": "X-Real-IP",
+	} {
+		setEnv(t, dashboardEnv(map[string]string{"OS_REAL_IP_HEADER": value}))
+
+		cfg, err := LoadDashboard()
+		if err != nil {
+			t.Fatalf("LoadDashboard with %q: %v", value, err)
+		}
+		if cfg.RealIPHeader != want {
+			t.Errorf("RealIPHeader for %q = %q, want %q", value, cfg.RealIPHeader, want)
+		}
+	}
+}
+
+func TestLoadDashboardRejectsAnImpossibleRealIPHeader(t *testing.T) {
+	for _, value := range []string{"X-Real-IP:", "X-Real-IP, X-Forwarded-For", "proxy_protocol"} {
+		setEnv(t, dashboardEnv(map[string]string{"OS_REAL_IP_HEADER": value}))
+
+		if _, err := LoadDashboard(); err == nil {
+			t.Errorf("LoadDashboard accepted %q; no request can carry that header", value)
+		} else if !strings.Contains(err.Error(), "OS_REAL_IP_HEADER") {
+			t.Errorf("error = %v, want it to name OS_REAL_IP_HEADER", err)
+		}
 	}
 }
