@@ -57,7 +57,7 @@ introduced. Only their values change per platform:
 
 | Setting | Decides | Per platform |
 |---|---|---|
-| `OS_LISTEN_PORT` / `PORT` | the port the proxy binds | injected by the platform |
+| `OS_LISTEN_PORT` / `PORT` | the port the proxy binds | injected by the platform, or set to the public domain's target port |
 | `OS_RESOLVER*` | how OpenResty resolves private names | depends on whether private DNS is IPv4, IPv6 or both |
 | `OS_TRUSTED_PROXY` | which peers may set the client address | the edge's address range |
 | `OS_REAL_IP_HEADER` | which header carries it | the header the edge overwrites |

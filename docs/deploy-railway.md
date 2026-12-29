@@ -195,6 +195,7 @@ target port `80`.
 OS_BACKEND_URL=http://rack-backend.railway.internal:8000
 OS_ENGINE_URL=http://engine.railway.internal:8080
 OS_SERVER_NAME=_
+PORT=80
 OS_RESOLVER_IPV6=on
 OS_TRUSTED_PROXY=100.64.0.0/10
 OS_REAL_IP_HEADER=X-Real-IP
@@ -229,8 +230,10 @@ fail silently if they are wrong:
   `OS_TRUSTED_PROXY`; they rotate and are not published.
   `X-Envoy-External-Address` is worse: Railway's edge does not set it, so it
   arrives only when a client sends it, and is believed verbatim.
-- The listening port needs nothing: the platform injects `PORT` and the
-  entrypoint follows it.
+- **`PORT=80`** — must equal the target port of the public domain. Left unset,
+  the platform injects its own (`8080` when measured) and the entrypoint follows
+  it. The health check passes, because it uses that same port, while the domain
+  answers 502 "Application failed to respond".
 
 `OS_FAIL_MODE=open` stays open. Flipping it to `closed` means a restart of the
 engine takes the API down with it.

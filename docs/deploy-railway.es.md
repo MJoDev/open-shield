@@ -208,6 +208,7 @@ dominio público con puerto destino `80`.
 OS_BACKEND_URL=http://rack-backend.railway.internal:8000
 OS_ENGINE_URL=http://engine.railway.internal:8080
 OS_SERVER_NAME=_
+PORT=80
 OS_RESOLVER_IPV6=on
 OS_TRUSTED_PROXY=100.64.0.0/10
 OS_REAL_IP_HEADER=X-Real-IP
@@ -244,8 +245,10 @@ fallan en silencio si están mal:
   cliente. No las añadas a `OS_TRUSTED_PROXY`: rotan y no están publicadas.
   `X-Envoy-External-Address` es peor: el borde de Railway no la escribe, así que
   solo llega cuando la manda un cliente, y se cree tal cual.
-- El puerto de escucha no necesita nada: la plataforma inyecta `PORT` y el
-  entrypoint lo sigue.
+- **`PORT=80`** — debe coincidir con el puerto destino del dominio público. Sin
+  definir, la plataforma inyecta el suyo (`8080` cuando se midió) y el entrypoint
+  lo sigue. La comprobación de salud pasa, porque usa ese mismo puerto, mientras
+  el dominio responde 502 "Application failed to respond".
 
 `OS_FAIL_MODE=open` se queda abierto. Ponerlo en `closed` significa que un
 reinicio del motor se lleva la API por delante.

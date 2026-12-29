@@ -58,7 +58,7 @@ Toda topología gestionada reutiliza los cuatro ajustes que introdujo
 
 | Ajuste | Decide | Según la plataforma |
 |---|---|---|
-| `OS_LISTEN_PORT` / `PORT` | el puerto en el que escucha el proxy | lo inyecta la plataforma |
+| `OS_LISTEN_PORT` / `PORT` | el puerto en el que escucha el proxy | lo inyecta la plataforma, o se fija al puerto destino del dominio público |
 | `OS_RESOLVER*` | cómo resuelve OpenResty los nombres privados | depende de si el DNS privado es IPv4, IPv6 o ambos |
 | `OS_TRUSTED_PROXY` | qué pares pueden fijar la dirección del cliente | el rango de direcciones del borde |
 | `OS_REAL_IP_HEADER` | qué cabecera la transporta | la cabecera que el borde sobrescribe |
