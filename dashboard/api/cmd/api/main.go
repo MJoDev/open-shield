@@ -172,6 +172,7 @@ func run() error {
 		Version:   version,
 
 		TrustedProxies: cfg.TrustedProxies,
+		RealIPHeader:   cfg.RealIPHeader,
 	})
 
 	server := &http.Server{

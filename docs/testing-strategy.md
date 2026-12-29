@@ -115,6 +115,8 @@ make cover             # per-package coverage against test/coverage-floors.txt.
 make up-e2e                                  # the stack with the E2E settings
 OS_ADMIN_PASSWORD='...' make test-e2e        # the full path
 
+make test-real-ip      # the proxy image alone: which client address it resolves
+
 make up-load           # the stack with the load settings
 make test-load         # k6, short profile (~1 min)
 make test-load-full    # k6, full profile (~9 min)
@@ -213,6 +215,9 @@ RF-03 and RF-06 together. Alongside it:
   `host` populated proves that `openshield.lua` fills them in. The Lua script
   has no tests of its own; it is covered here (see §7).
 - **RF-05**: a burst from one IP produces 429.
+- **The client's address**: `make test-real-ip` runs the real proxy image as if
+  behind an edge, with a rotating edge hop and forged headers, and reads the
+  address it resolved from the access log.
 
 ### 4.5 Load — §8.2, executable
 
@@ -313,7 +318,7 @@ required.**
 | `integration` | real PostgreSQL and Redis + the coverage floors | ~3 min |
 | `web` | types, tests and build of the dashboard | ~2 min |
 | `install` | `scripts/install.sh` as root on a fresh runner, then smoke, then a second run | ~5 min |
-| `stack` | real containers: E2E, smoke, short load and tamper demo | ~8 min |
+| `stack` | real containers: E2E, client address, smoke, short load and tamper demo | ~8 min |
 
 `.github/workflows/nightly.yml` runs in the early hours and on demand: 5-minute
 fuzzing per target, full load, 30-minute soak, integration with the race

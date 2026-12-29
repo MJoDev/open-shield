@@ -145,6 +145,10 @@ test-e2e: ## Tests end-to-end contra el stack en marcha. Necesita OS_ADMIN_PASSW
 		OS_RATELIMIT_WINDOW_S="$(or $(OS_E2E_RATELIMIT_WINDOW_S),5)" \
 		go test -tags=e2e -count=1 -v ./test/e2e/...'
 
+.PHONY: test-real-ip
+test-real-ip: ## Comprueba qué dirección de cliente resuelve la imagen real del proxy
+	./scripts/test-real-ip.sh
+
 .PHONY: test-web
 test-web: ## Tests y comprobación de tipos del dashboard React
 	cd dashboard/web && npm ci && npm run typecheck && npm run test:run

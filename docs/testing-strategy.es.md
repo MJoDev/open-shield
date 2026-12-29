@@ -119,6 +119,8 @@ make cover             # cobertura por paquete contra test/coverage-floors.txt.
 make up-e2e                                  # el stack con los ajustes del E2E
 OS_ADMIN_PASSWORD='...' make test-e2e        # el camino completo
 
+make test-real-ip      # solo la imagen del proxy: qué dirección de cliente resuelve
+
 make up-load           # el stack con los ajustes de carga
 make test-load         # k6, perfil corto (~1 min)
 make test-load-full    # k6, perfil completo (~9 min)
@@ -217,6 +219,9 @@ RF-03 y RF-06 juntos. Junto a él:
   poblados demuestra que `openshield.lua` los rellena. El script Lua no tiene
   tests propios; se cubre por aquí (ver §7).
 - **RF-05**: una ráfaga desde una IP produce 429.
+- **La dirección del cliente**: `make test-real-ip` ejecuta la imagen real del
+  proxy como si estuviera detrás de un borde, con un salto rotatorio y cabeceras
+  falsificadas, y lee del registro de acceso la dirección resuelta.
 
 ### 4.5 Carga — el §8.2, ejecutable
 
@@ -317,7 +322,7 @@ obligatorios.**
 | `integration` | PostgreSQL y Redis reales + los mínimos de cobertura | ~3 min |
 | `web` | tipos, tests y build del dashboard | ~2 min |
 | `install` | `scripts/install.sh` como root en un runner limpio, luego humo y una segunda ejecución | ~5 min |
-| `stack` | contenedores reales: E2E, humo, carga corta y demo de manipulación | ~8 min |
+| `stack` | contenedores reales: E2E, dirección del cliente, humo, carga corta y demo de manipulación | ~8 min |
 
 `.github/workflows/nightly.yml` corre de madrugada y a demanda: fuzzing de 5
 minutos por objetivo, carga completa, resistencia de 30 minutos, integración con

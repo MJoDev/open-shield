@@ -153,6 +153,7 @@ OS_SESSION_SECRET=<openssl rand -hex 32>
 OS_SESSION_TTL_S=28800
 OS_SECURE_COOKIES=true
 OS_TRUSTED_PROXY=100.64.0.0/10
+OS_REAL_IP_HEADER=X-Real-IP
 ```
 
 `OS_TRUSTED_PROXY` matters here for the same reason it does on the proxy, and
@@ -161,6 +162,10 @@ author recorded on every administrative change sealed into the audit chain. Left
 unset the dashboard uses the peer address, which behind the edge is the same for
 everyone — five failed sign-ins from anywhere lock out everyone. Set too wide, a
 client names itself and the throttle stops existing.
+
+`OS_REAL_IP_HEADER` must match the proxy's (§4.6 explains the value). Left at
+its default, the throttle counts against a rotating address of Railway's own and
+may never trip.
 
 `OS_SECURE_COOKIES=true` is correct here and only here: the platform serves this
 domain over HTTPS. The warning in the operations manual applies to plain HTTP,
@@ -192,7 +197,7 @@ OS_ENGINE_URL=http://engine.railway.internal:8080
 OS_SERVER_NAME=_
 OS_RESOLVER_IPV6=on
 OS_TRUSTED_PROXY=100.64.0.0/10
-OS_REAL_IP_HEADER=X-Forwarded-For
+OS_REAL_IP_HEADER=X-Real-IP
 OS_FAIL_MODE=open
 OS_DECIDE_TIMEOUT_MS=150
 OS_MAX_BODY_INSPECT_BYTES=8192
@@ -214,10 +219,15 @@ fail silently if they are wrong:
   `0.0.0.0/0` looks like it works and is the whole vulnerability: trusting every
   network means trusting the client, which lets anyone name their own address,
   slip past an `ipblock` rule and get a third party blocked instead.
-- **`OS_REAL_IP_HEADER=X-Forwarded-For`** — paired with a narrow trusted range,
-  the list is walked from the right and stops at the first address outside it,
-  so entries a client prepended are never reached. `X-Envoy-External-Address`
-  looks like the safer choice and is not: Railway's edge does not set it, so it
+- **`OS_REAL_IP_HEADER=X-Real-IP`** — Railway
+  [documents it](https://docs.railway.com/networking/public-networking/specs-and-limits#technical-specifications)
+  as the client's remote IP, and its edge overwrites a value the client sent.
+  `X-Forwarded-For` does not work here: the edge appends a public address of its
+  own, outside `100.64.0.0/10`, so the right-to-left walk stops there. Measured
+  on 2026-12-29, the proxy recorded `152.233.23.193` and `152.233.23.194` where
+  Railway's HTTP log had the client's address. Do not add those to
+  `OS_TRUSTED_PROXY`; they rotate and are not published.
+  `X-Envoy-External-Address` is worse: Railway's edge does not set it, so it
   arrives only when a client sends it, and is believed verbatim.
 - The listening port needs nothing: the platform injects `PORT` and the
   entrypoint follows it.
@@ -269,8 +279,11 @@ In the dashboard: events arriving live, `GET /api/v1/audit/verify` reporting an
 intact chain, and `dropped` at 0 on `/api/v1/status`.
 
 **Then look at the source addresses in the event list.** If every entry shows the
-same address, `real_ip` is not working — recheck `OS_TRUSTED_PROXY` and
-`OS_REAL_IP_HEADER`. Everything else will look perfectly healthy while the rate
+same address, or your own requests show an address that is not your public one,
+`real_ip` is not working — recheck `OS_TRUSTED_PROXY` and `OS_REAL_IP_HEADER`.
+Distinct addresses are not enough: Railway's edge rotates, so its hops look like
+different clients. Compare an entry with the client address in Railway's own HTTP
+log for the same request. Everything else will look perfectly healthy while the rate
 limit and the IP list are inert, which is why this check is worth more than the
 403s above.
 

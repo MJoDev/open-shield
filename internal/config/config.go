@@ -60,10 +60,14 @@ type Dashboard struct {
 	SessionTTL    time.Duration
 	SecureCookies bool
 
-	// TrustedProxies are the networks whose X-Forwarded-For the dashboard
+	// TrustedProxies are the networks whose RealIPHeader the dashboard
 	// believes when deciding which address a request came from. Empty means
 	// none: the peer address is used and the header ignored.
 	TrustedProxies []netip.Prefix
+
+	// RealIPHeader is the header that carries the client's address. The proxy
+	// reads the same variable, so the two agree on who sent a request.
+	RealIPHeader string
 
 	LogLevel string
 }
@@ -113,6 +117,7 @@ func LoadDashboard() (Dashboard, error) {
 		SessionTTL:     seconds("OS_SESSION_TTL_S", 8*3600, &errs),
 		SecureCookies:  boolean("OS_SECURE_COOKIES", false, &errs),
 		TrustedProxies: prefixes("OS_TRUSTED_PROXY", &errs),
+		RealIPHeader:   headerName("OS_REAL_IP_HEADER", "X-Forwarded-For", &errs),
 		LogLevel:       str("OS_LOG_LEVEL", "info"),
 	}
 
@@ -185,7 +190,7 @@ func adminPassword(errs *[]error) (hash string, fromPlaintext bool) {
 // prefixes parses a list of CIDR blocks separated by commas or whitespace.
 //
 // A malformed entry fails at startup rather than being skipped. This list
-// decides whose X-Forwarded-For is believed, so quietly dropping an
+// decides whose OS_REAL_IP_HEADER is believed, so quietly dropping an
 // unparseable network would leave a security control that reads as configured
 // and enforces something else.
 func prefixes(key string, errs *[]error) []netip.Prefix {
@@ -205,6 +210,27 @@ func prefixes(key string, errs *[]error) []netip.Prefix {
 		out = append(out, prefix.Masked())
 	}
 	return out
+}
+
+// headerName reads the name of an HTTP header.
+//
+// A name no request can carry — a stray colon, a quoted value — would never
+// match, and the dashboard would quietly attribute every request to the edge.
+// That looks exactly like a working deployment, so it stops startup instead.
+func headerName(key, fallback string, errs *[]error) string {
+	name := strings.TrimSpace(str(key, fallback))
+	for _, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
+		default:
+			*errs = append(*errs, fmt.Errorf("%s: %q is not a header name", key, name))
+			return fallback
+		}
+	}
+	if name == "" {
+		return fallback
+	}
+	return name
 }
 
 func str(key, fallback string) string {

@@ -91,23 +91,32 @@ func (l *loginLimiter) sweep() {
 
 // --- Client address resolution -----------------------------------------------
 
-// trustedProxies decides whose X-Forwarded-For may be believed.
+// forwardedFor is the one supported header that is a list rather than a single
+// address, and the default because it is what most reverse proxies append to.
+const forwardedFor = "X-Forwarded-For"
+
+// clientResolver decides which address a request is attributed to.
 //
-// The header is a list any client can prepend to, so taking its first entry
+// A forwarding header is text any client can send, so believing it from anyone
 // trusts whoever sent the request. That address is what the sign-in throttle
 // counts against and what the audit entry records as the author of an
 // administrative change, which makes believing it worth two things to an
 // attacker: an unlimited password oracle, and a forged provenance sealed into
 // the hash chain as though it were evidence.
 //
-// Empty means believe nobody — correct whenever clients reach the dashboard
-// directly, and the default for that reason. Behind an edge that rewrites the
-// header, list the edge's networks. See OS_TRUSTED_PROXY in
-// deploy/.env.example.
-type trustedProxies []netip.Prefix
+// No trusted networks means believe nobody — correct whenever clients reach the
+// dashboard directly, and the default for that reason. Behind an edge, list the
+// edge's networks and name the header that edge writes. The two settings are
+// the proxy's own, so both components attribute a request to the same address.
+// See OS_TRUSTED_PROXY and OS_REAL_IP_HEADER in deploy/.env.example.
+type clientResolver struct {
+	trusted []netip.Prefix
+	// header carries the client's address. Empty means X-Forwarded-For.
+	header string
+}
 
-func (t trustedProxies) contains(addr netip.Addr) bool {
-	for _, prefix := range t {
+func (c clientResolver) trusts(addr netip.Addr) bool {
+	for _, prefix := range c.trusted {
 		if prefix.Contains(addr) {
 			return true
 		}
@@ -117,42 +126,83 @@ func (t trustedProxies) contains(addr netip.Addr) bool {
 
 // clientIP returns the address to attribute a request to.
 //
-// The forwarded list is walked from the right — the end an edge appends to —
-// and the first address outside the trusted set wins. Anything further left was
-// supplied by a party that was already untrusted at that point, so it is never
-// reached. A malformed entry ends the walk rather than being stepped over:
-// past it there is nothing but attacker-controlled text.
-func (t trustedProxies) clientIP(r *http.Request) string {
-	peer := peerAddr(r)
-	if len(t) == 0 {
-		return peer
+// The header is read only when the connection comes from a trusted network, and
+// only the configured one: falling back from a missing X-Real-IP to
+// X-Forwarded-For would let whoever can suppress the first choose the second.
+func (c clientResolver) clientIP(r *http.Request) string {
+	peer, err := parseAddr(peerHost(r))
+	if err != nil {
+		return peerHost(r)
+	}
+	if !c.trusts(peer) {
+		return peer.String()
 	}
 
-	addr, err := netip.ParseAddr(peer)
-	if err != nil || !t.contains(addr) {
-		return peer
+	header := c.header
+	if header == "" {
+		header = forwardedFor
+	}
+	values := r.Header.Values(header)
+
+	if strings.EqualFold(header, forwardedFor) {
+		// Repeated headers are one list, in order (RFC 9110 §5.3). Reading
+		// only the first would drop the end the edge appended to.
+		return c.fromList(strings.Join(values, ","), peer)
 	}
 
-	forwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	for i := len(forwarded) - 1; i >= 0; i-- {
-		candidate := strings.TrimSpace(forwarded[i])
-		if candidate == "" {
-			continue
-		}
-		parsed, err := netip.ParseAddr(candidate)
-		if err != nil {
-			return peer
-		}
-		if !t.contains(parsed) {
-			return parsed.String()
-		}
+	// Any other header holds exactly one address, written by the edge. More
+	// than one value means something other than the edge had a say in it.
+	if len(values) != 1 {
+		return peer.String()
 	}
-	return peer
+	client, err := parseAddr(values[0])
+	if err != nil {
+		return peer.String()
+	}
+	return client.String()
 }
 
-// peerAddr is the address that actually opened the connection — the only one
+// fromList walks a forwarded list from the right — the end an edge appends to —
+// and returns the first address outside the trusted set. Anything further left
+// was supplied by a party that was already untrusted at that point, so it is
+// never reached. A malformed entry ends the walk rather than being stepped
+// over: past it there is nothing but attacker-controlled text.
+//
+// The walk is only right when every hop of the edge is in the trusted set. An
+// edge that also appends a public address of its own, as Railway's does, makes
+// this return that hop; there the answer is a single-address header.
+func (c clientResolver) fromList(list string, peer netip.Addr) string {
+	entries := strings.Split(list, ",")
+	for i := len(entries) - 1; i >= 0; i-- {
+		if strings.TrimSpace(entries[i]) == "" {
+			continue
+		}
+		addr, err := parseAddr(entries[i])
+		if err != nil {
+			break
+		}
+		if !c.trusts(addr) {
+			return addr.String()
+		}
+	}
+	return peer.String()
+}
+
+// parseAddr parses an address and reduces an IPv4-mapped IPv6 one to IPv4. A
+// dual-stack listener reports an IPv4 peer as ::ffff:100.64.0.3, which no IPv4
+// prefix contains, so without this the edge would never be recognised — and
+// one client written two ways would get two throttle counters.
+func parseAddr(value string) (netip.Addr, error) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(value))
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return addr.Unmap(), nil
+}
+
+// peerHost is the address that actually opened the connection — the only one
 // no client can choose.
-func peerAddr(r *http.Request) string {
+func peerHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
