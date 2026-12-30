@@ -6,6 +6,7 @@ import {
   Skeleton,
   SkeletonTable,
 } from "../components/Feedback";
+import { RuleIcon } from "../components/Icons";
 import { describeError, type Problem } from "../errors";
 import { useLoadPhase } from "../hooks";
 import type { IPRule, RuleConfig } from "../types";
@@ -15,6 +16,13 @@ const DESCRIPTIONS: Record<string, string> = {
   ratelimit: "Límite de peticiones por IP en una ventana de tiempo (RF-05).",
   sqli: "Firmas de inyección SQL sobre ruta, query, cabeceras y cuerpo.",
   xss: "Firmas de scripting entre sitios sobre los mismos campos.",
+};
+
+const TITLES: Record<string, string> = {
+  ipblock: "Direcciones IP",
+  ratelimit: "Ritmo de peticiones",
+  sqli: "Inyección SQL",
+  xss: "Scripts maliciosos",
 };
 
 const IP_COLUMNS = ["Rango", "Acción", "Nota", "Añadida por", ""];
@@ -189,13 +197,16 @@ export function Rules() {
 
       <section
         className={
-          phase.placeholder && !phase.skeleton ? "panel is-pending" : "panel"
+          phase.placeholder && !phase.skeleton
+            ? "panel gates is-pending"
+            : "panel gates"
         }
         aria-busy={phase.placeholder}
       >
         <h3>Cadena de evaluación</h3>
-        <p className="muted">
-          Se evalúan en este orden y gana el primer bloqueo.
+        <p>
+          Cada petición cruza estas reglas en orden. La primera que la bloquea
+          la detiene.
         </p>
 
         {rules === null ? (
@@ -218,12 +229,21 @@ export function Rules() {
             <p className="muted">No hay datos que mostrar.</p>
           )
         ) : (
-          <ul className="rule-list">
+          <ol className="rule-list">
             {rules.map((rule) => {
               const saving = busy.has(rule.name);
               return (
-                <li key={rule.name}>
+                <li
+                  key={rule.name}
+                  className={rule.enabled ? "gate gate-on" : "gate"}
+                >
+                  <span className="gate-icon">
+                    <RuleIcon name={rule.name} />
+                  </span>
                   <div className="rule-info">
+                    <span className="rule-title">
+                      {TITLES[rule.name] ?? rule.name}
+                    </span>
                     <span className="rule-name mono">{rule.name}</span>
                     <span className="muted">
                       {DESCRIPTIONS[rule.name] ?? "Regla personalizada."}
@@ -244,11 +264,11 @@ export function Rules() {
                     aria-pressed={rule.enabled}
                     aria-label={`Regla ${rule.name}`}
                   >
+                    <span className="toggle-track" aria-hidden="true">
+                      {saving && <span className="spinner" />}
+                    </span>
                     {saving ? (
-                      <>
-                        <span className="spinner" aria-hidden="true" />
-                        Guardando…
-                      </>
+                      "Guardando…"
                     ) : rule.enabled ? (
                       "Activa"
                     ) : (
@@ -258,7 +278,7 @@ export function Rules() {
                 </li>
               );
             })}
-          </ul>
+          </ol>
         )}
         <PanelFeedback feedback={feedback.rules} />
       </section>

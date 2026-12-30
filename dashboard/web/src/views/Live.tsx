@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, isAbort } from "../api";
 import { EventTable } from "../components/EventTable";
 import {
@@ -10,8 +10,11 @@ import {
 import { TrafficChart } from "../components/TrafficChart";
 import { describeError, type Problem } from "../errors";
 import { useLoadPhase } from "../hooks";
+import { useCountUp } from "../motion";
+import { Barrier, type BarrierHandle } from "../scene/Barrier";
+import type { Dome } from "../scene/engine";
 import { useLiveEvents, type ConnectionState } from "../useLiveEvents";
-import type { Stats } from "../types";
+import { field, verdictOf, type AuditEntry, type Stats } from "../types";
 
 // `span` is the window as it reads inside a sentence: "en la última hora",
 // not "en las últimas 1 hora".
@@ -25,8 +28,42 @@ const WINDOWS = [
 // only need to be roughly current.
 const STATS_POLL_MS = 15_000;
 
+// Kept in step with .tiles in styles.css, which places the figures on the side
+// of the membrane they belong to.
+function heroDome(width: number, height: number): Dome {
+  if (width < 640) {
+    const r = width * 1.25;
+    return { x: width / 2, y: height * 0.66 + r, r, down: true };
+  }
+  const r = height * 1.5;
+  return { x: width * 0.64 + r, y: height / 2, r, down: false };
+}
+
+// A burst after a reconnection should read as a burst, not as a wall.
+const MAX_SHOTS = 14;
+
+/** Replays each decision of the feed on the picture. Real traffic only. */
+function useDecisionsOn(
+  barrier: React.RefObject<BarrierHandle>,
+  events: AuditEntry[],
+) {
+  const newest = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const seen = events.findIndex((entry) => entry.id === newest.current);
+    const fresh = seen === -1 ? events : events.slice(0, seen);
+    newest.current = events[0]?.id;
+    for (const entry of fresh.slice(0, MAX_SHOTS)) {
+      const verdict = verdictOf(entry);
+      if (verdict) barrier.current?.fire(verdict, field(entry, "rule"));
+    }
+  }, [barrier, events]);
+}
+
 export function Live() {
   const { events, state } = useLiveEvents(true);
+  const barrier = useRef<BarrierHandle>(null);
+  useDecisionsOn(barrier, events);
   const [stats, setStats] = useState<Stats | null>(null);
   const [range, setRange] = useState("1h");
   const [loading, setLoading] = useState(true);
@@ -92,17 +129,18 @@ export function Live() {
         <div className="controls">
           {phase.refreshing && <InlineStatus>Actualizando…</InlineStatus>}
           <ConnectionPill state={state} />
-          <select
-            value={range}
-            onChange={(e) => setRange(e.target.value)}
-            aria-label="Ventana de tiempo"
-          >
+          <div className="segments" role="group" aria-label="Ventana de tiempo">
             {WINDOWS.map((w) => (
-              <option key={w.value} value={w.value}>
+              <button
+                key={w.value}
+                type="button"
+                aria-pressed={range === w.value}
+                onClick={() => setRange(w.value)}
+              >
                 {w.label}
-              </option>
+              </button>
             ))}
-          </select>
+          </div>
         </div>
       </div>
 
@@ -110,16 +148,22 @@ export function Live() {
         <ErrorBanner problem={error} onRetry={() => setReloads((n) => n + 1)} />
       )}
 
-      <div className={`tiles ${region}`} aria-busy={loading}>
-        {phase.placeholder && <LoadingText>Cargando estadísticas…</LoadingText>}
-        <Tile label="Peticiones" value={stats?.total} />
-        <Tile label="Permitidas" value={stats?.allowed} tone="allow" />
-        <Tile label="Bloqueadas" value={stats?.blocked} tone="block" />
-        <Tile
-          label="Tasa de bloqueo"
-          value={stats ? blockedShare : undefined}
-        />
-      </div>
+      <section className="hero" aria-label="Resumen del filtro">
+        <Barrier ref={barrier} layout={heroDome} ambient={0} />
+        <div className={`tiles ${region}`} aria-busy={loading}>
+          {phase.placeholder && (
+            <LoadingText>Cargando estadísticas…</LoadingText>
+          )}
+          <Tile label="Peticiones" value={stats?.total} tone="total" />
+          <Tile label="Bloqueadas" value={stats?.blocked} tone="block" />
+          <Tile
+            label="Tasa de bloqueo"
+            value={stats ? blockedShare : undefined}
+            tone="rate"
+          />
+          <Tile label="Permitidas" value={stats?.allowed} tone="allow" />
+        </div>
+      </section>
 
       <section className={`panel ${region}`} aria-busy={loading}>
         <h3>Tráfico</h3>
@@ -158,7 +202,10 @@ export function Live() {
         </section>
       </div>
 
-      <section className="panel" aria-label="Decisiones en tiempo real">
+      <section
+        className="panel live-feed"
+        aria-label="Decisiones en tiempo real"
+      >
         <h3>
           Decisiones en tiempo real
           <span className="counter">{events.length}</span>
@@ -184,20 +231,31 @@ function Tile({
 }: {
   label: string;
   value: number | string | undefined;
-  tone?: "allow" | "block";
+  tone: "total" | "allow" | "block" | "rate";
 }) {
   return (
-    <div className={`tile${tone ? ` tile-${tone}` : ""}`}>
+    <div
+      className={`tile tile-${tone}`}
+      style={
+        {
+          "--chars": Math.max(5, (value ?? "").toLocaleString("es-VE").length),
+        } as React.CSSProperties
+      }
+    >
       <span className="tile-label">{label}</span>
       {value === undefined ? (
         <Skeleton className="skeleton-value" />
       ) : (
         <span className="tile-value">
-          {typeof value === "number" ? value.toLocaleString("es-VE") : value}
+          {typeof value === "number" ? <Count to={value} /> : value}
         </span>
       )}
     </div>
   );
+}
+
+function Count({ to }: { to: number }) {
+  return <>{useCountUp(to).toLocaleString("es-VE")}</>;
 }
 
 function RankList({

@@ -16,6 +16,9 @@ export default defineConfig({
     // immutably while keeping index.html uncacheable.
     assetsDir: "assets",
     sourcemap: false,
+    // The dashboard's CSP has no font-src for data: URLs, so nothing may be
+    // inlined into the stylesheet.
+    assetsInlineLimit: 0,
   },
   server: {
     port: 5173,

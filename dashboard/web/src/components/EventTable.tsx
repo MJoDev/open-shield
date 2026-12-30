@@ -60,7 +60,13 @@ export function EventTable({ entries, empty = "Sin registros." }: Props) {
                     }
                   }}
                 >
-                  <td className="num">{formatTime(entry.timestamp)}</td>
+                  <td className="num cell-time">
+                    <span
+                      className={`verdict-mark verdict-${verdict || "none"}`}
+                      aria-hidden="true"
+                    />
+                    {formatTime(entry.timestamp)}
+                  </td>
                   <td>
                     <KindBadge kind={entry.kind} />
                   </td>
