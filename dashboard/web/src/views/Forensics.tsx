@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, isAbort } from "../api";
+import { ChainFigure } from "../components/ChainFigure";
 import { CopyButton, ErrorBanner, InlineStatus } from "../components/Feedback";
 import { describeError, type Problem } from "../errors";
 import { useDelayedFlag, useElapsedSeconds } from "../hooks";
@@ -71,6 +72,12 @@ export function Forensics() {
       <div className="view-head">
         <h2>Verificación forense</h2>
       </div>
+
+      <ChainFigure
+        state={
+          running ? "running" : result ? (result.ok ? "ok" : "broken") : "idle"
+        }
+      />
 
       <p className="note">
         Cada entrada del log guarda el hash de la entrada anterior. Verificar

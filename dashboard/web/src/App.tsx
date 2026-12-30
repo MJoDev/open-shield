@@ -1,20 +1,28 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, setUnauthorizedHandler } from "./api";
-import { ErrorBanner } from "./components/Feedback";
-import { describeError, type Problem } from "./errors";
+import { api, setUnauthorizedHandler } from "./api";
+import {
+  AuditIcon,
+  ChainIcon,
+  ExitIcon,
+  LiveIcon,
+  RulesIcon,
+  ShieldMark,
+} from "./components/Icons";
+import { MotionToggle } from "./components/MotionToggle";
 import { useDelayedFlag } from "./hooks";
 import { Events } from "./views/Events";
 import { Forensics } from "./views/Forensics";
 import { Live } from "./views/Live";
+import { Login } from "./views/Login";
 import { Rules } from "./views/Rules";
 
 type Tab = "live" | "events" | "rules" | "forensics";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "live", label: "En vivo" },
-  { id: "events", label: "Auditoría" },
-  { id: "rules", label: "Reglas" },
-  { id: "forensics", label: "Forense" },
+const TABS: { id: Tab; label: string; Icon: () => JSX.Element }[] = [
+  { id: "live", label: "En vivo", Icon: LiveIcon },
+  { id: "events", label: "Auditoría", Icon: AuditIcon },
+  { id: "rules", label: "Reglas", Icon: RulesIcon },
+  { id: "forensics", label: "Forense", Icon: ChainIcon },
 ];
 
 export function App() {
@@ -27,6 +35,10 @@ export function App() {
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set(["live"]));
   const [expired, setExpired] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // The sign-in ends with the shield filling the screen; the shell then picks
+  // that colour up and folds it into the navigation. Only then: a reload with
+  // a live session goes straight to work.
+  const [arriving, setArriving] = useState(false);
   const showBoot = useDelayedFlag(checking);
 
   useEffect(() => {
@@ -69,6 +81,7 @@ export function App() {
         expired={expired}
         onSignedIn={(name) => {
           setExpired(false);
+          setArriving(true);
           setUser(name);
         }}
       />
@@ -76,14 +89,22 @@ export function App() {
   }
 
   return (
-    <div className="app">
-      <header className="topbar">
+    <div className={arriving ? "app app-arriving" : "app"}>
+      <header className="rail">
         <div className="brand">
           <ShieldMark />
-          <span>open-shield</span>
+          <span>Open Shield</span>
         </div>
 
-        <nav className="tabs">
+        <nav
+          className="tabs"
+          aria-label="Secciones"
+          style={
+            {
+              "--active": TABS.findIndex((t) => t.id === tab),
+            } as React.CSSProperties
+          }
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -95,16 +116,18 @@ export function App() {
               }}
               aria-current={tab === t.id ? "page" : undefined}
             >
+              <t.Icon />
               {t.label}
             </button>
           ))}
         </nav>
 
         <div className="session">
-          <span className="muted">{user}</span>
+          <MotionToggle />
+          <span className="session-user">{user}</span>
           <button
             type="button"
-            className="link-button"
+            className="quiet"
             disabled={leaving}
             aria-busy={leaving}
             onClick={async () => {
@@ -114,147 +137,34 @@ export function App() {
               setUser(null);
             }}
           >
-            {leaving ? "Saliendo…" : "Salir"}
+            <ExitIcon />
+            <span>{leaving ? "Saliendo…" : "Salir"}</span>
           </button>
         </div>
       </header>
 
       <main>
         {visited.has("live") && (
-          <div hidden={tab !== "live"}>
+          <div className="screen" hidden={tab !== "live"}>
             <Live />
           </div>
         )}
         {visited.has("events") && (
-          <div hidden={tab !== "events"}>
+          <div className="screen" hidden={tab !== "events"}>
             <Events />
           </div>
         )}
         {visited.has("rules") && (
-          <div hidden={tab !== "rules"}>
+          <div className="screen" hidden={tab !== "rules"}>
             <Rules />
           </div>
         )}
         {visited.has("forensics") && (
-          <div hidden={tab !== "forensics"}>
+          <div className="screen" hidden={tab !== "forensics"}>
             <Forensics />
           </div>
         )}
       </main>
     </div>
-  );
-}
-
-function Login({
-  expired,
-  onSignedIn,
-}: {
-  expired: boolean;
-  onSignedIn: (user: string) => void;
-}) {
-  const [user, setUser] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<Problem | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const session = await api.login(user, password);
-      onSignedIn(session.user);
-    } catch (err) {
-      // The API answers the same way for a wrong user and a wrong password, so
-      // there is nothing here to distinguish between them either. Only a 401
-      // means that, though: a server that is down or timing out must not be
-      // reported as a mistyped password.
-      if (err instanceof ApiError && err.status === 401) {
-        setError({ title: "Usuario o contraseña incorrectos." });
-      } else if (err instanceof ApiError && err.status === 429) {
-        setError({
-          title:
-            "Demasiados intentos fallidos. Espera unos minutos antes de volver a probar.",
-          detail: `${err.message} (HTTP 429)`,
-        });
-      } else {
-        setError(describeError(err, "No se pudo iniciar sesión."));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand brand-large">
-          <ShieldMark />
-          <span>open-shield</span>
-        </div>
-        <p className="muted">Panel de administración</p>
-
-        {expired && !error && (
-          <p className="note" role="status">
-            Tu sesión expiró. Vuelve a entrar para continuar.
-          </p>
-        )}
-
-        <label>
-          Usuario
-          <input
-            type="text"
-            autoComplete="username"
-            required
-            value={user}
-            onChange={(e) => setUser(e.target.value)}
-          />
-        </label>
-
-        <label>
-          Contraseña
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-
-        {error && <ErrorBanner problem={error} />}
-
-        <button type="submit" disabled={busy} aria-busy={busy}>
-          {busy ? (
-            <>
-              <span className="spinner" aria-hidden="true" />
-              Entrando…
-            </>
-          ) : (
-            "Entrar"
-          )}
-        </button>
-      </form>
-    </div>
-  );
-}
-
-function ShieldMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="shield" aria-hidden="true">
-      <path
-        d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.7 7.5 10 4.4-1.3 7.5-5.4 7.5-10v-6L12 2.5Z"
-        fill="none"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m8.6 12.1 2.4 2.4 4.4-4.6"
-        fill="none"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }

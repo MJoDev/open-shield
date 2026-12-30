@@ -1,22 +1,22 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Bucket } from "../types";
 
 /**
  * Allowed vs blocked traffic over the selected window.
  *
- * Colour: blue for allowed, red for blocked. Green/red would be the obvious
+ * Colour: teal for allowed, terracotta for blocked. Green/red would be the obvious
  * choice for "good/bad" and is the wrong one — that pair separates by only
  * ΔE 4.1 under deuteranopia, so for roughly one man in twelve the two series
- * would be the same colour. Blue against red clears every check in both light
+ * would be the same colour. Teal against terracotta clears every check in both light
  * and dark mode. Identity never rests on hue alone anyway: the legend and the
  * table view carry it too.
  */
 
-const W = 800;
-const H = 220;
-const PAD = { top: 14, right: 14, bottom: 26, left: 48 };
+// Used until the container has been measured.
+const DEFAULT_W = 800;
+const H = 260;
+const PAD = { top: 14, right: 4, bottom: 28, left: 44 };
 
-const PLOT_W = W - PAD.left - PAD.right;
 const PLOT_H = H - PAD.top - PAD.bottom;
 
 interface Props {
@@ -29,6 +29,21 @@ export function TrafficChart({ series, window: windowLabel }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(DEFAULT_W);
+
+  // Drawn at the container's own width: a scaled viewBox shrank the axis
+  // labels to about five pixels on a phone.
+  const empty = series.length === 0;
+  useEffect(() => {
+    const plot = plotRef.current;
+    if (!plot || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (plot.clientWidth > 0) setW(plot.clientWidth);
+    });
+    observer.observe(plot);
+    return () => observer.disconnect();
+  }, [empty, showTable]);
 
   const max = useMemo(
     () => Math.max(1, ...series.map((b) => b.allowed + b.blocked)),
@@ -45,8 +60,9 @@ export function TrafficChart({ series, window: windowLabel }: Props) {
     );
   }
 
+  const PLOT_W = W - PAD.left - PAD.right;
   const slot = PLOT_W / series.length;
-  const barW = Math.max(2, Math.min(slot - 2, 26));
+  const barW = Math.max(2, Math.min(slot - 2, 24));
 
   const onMove = (event: React.MouseEvent<SVGSVGElement>) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -105,10 +121,11 @@ export function TrafficChart({ series, window: windowLabel }: Props) {
           </tbody>
         </table>
       ) : (
-        <div className="chart-plot">
+        <div className="chart-plot" ref={plotRef}>
           <svg
             ref={svgRef}
             viewBox={`0 0 ${W} ${H}`}
+            height={H}
             role="img"
             aria-label={`Tráfico permitido y bloqueado en ${windowLabel}`}
             onMouseMove={onMove}
@@ -145,7 +162,13 @@ export function TrafficChart({ series, window: windowLabel }: Props) {
               const blockedTop = allowedTop - gap - blockedH;
 
               return (
-                <g key={bucket.start} className={hover === i ? "bar hovered" : "bar"}>
+                <g
+                  key={bucket.start}
+                  className={
+                    hover === null ? "bar" : hover === i ? "bar hovered" : "bar dimmed"
+                  }
+                  style={{ animationDelay: `${(i / series.length) * 420}ms` }}
+                >
                   {allowedH > 0 && (
                     <path
                       className="mark-allowed"
@@ -210,7 +233,12 @@ export function TrafficChart({ series, window: windowLabel }: Props) {
             <div
               className="chart-tooltip"
               style={{
-                left: `${((PAD.left + hover! * slot + slot / 2) / W) * 100}%`,
+                // Kept inside the plot, so the first and last bars do not
+                // push their own tooltip out of view.
+                left: Math.min(
+                  Math.max(PAD.left + hover! * slot + slot / 2, 84),
+                  W - 84,
+                ),
               }}
             >
               <strong>{formatTime(active.start)}</strong>
